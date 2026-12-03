@@ -348,7 +348,16 @@
           <span class="switch-indicator" aria-hidden="true"></span>
         </label>
 
-        <p class="scope-note">Shorts, histórico e listas salvas não são afetados. As mudanças são aplicadas sem recarregar a página.</p>
+        <label class="setting-row" for="hideShorts">
+          <span class="setting-copy">
+            <span class="setting-title">Ocultar Shorts</span>
+            <span class="setting-description">Esconde cards e prateleiras de Shorts nas recomendações, inclusive de canais selecionados ou sempre recomendados.</span>
+          </span>
+          <input class="setting-control" type="checkbox" id="hideShorts" disabled>
+          <span class="switch-indicator" aria-hidden="true"></span>
+        </label>
+
+        <p class="scope-note">A idade não filtra Shorts. Histórico e listas salvas não são afetados. As mudanças são aplicadas sem recarregar a página. Para bloquear o acesso ao player de Shorts, adicione a URL em Sites bloqueados.</p>
         <p id="filterMessage" class="message" role="status" aria-live="polite" hidden></p>
       </section>
 
@@ -469,7 +478,7 @@
           <span class="section-index" aria-hidden="true">05</span>
           <div>
             <h2 id="allowed-title">Sempre recomendados</h2>
-            <p class="section-description">Canais que nunca são filtrados, nem por palavra-chave nem pela idade.</p>
+            <p class="section-description">Canais isentos dos filtros de palavras-chave e idade. Ocultar Shorts continua valendo.</p>
           </div>
         </div>
 

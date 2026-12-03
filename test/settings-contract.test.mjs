@@ -18,6 +18,7 @@ test('the contract owns the settings defaults, keys and limits', () => {
   assert.deepEqual(contract.DEFAULT_SETTINGS, {
     hideOldVideos: true,
     hideGamesAndAds: true,
+    hideShorts: false,
     maxAgeHours: 72,
     channelMode: 'off',
     blockKeywords: false,
@@ -32,6 +33,7 @@ test('the contract owns the settings defaults, keys and limits', () => {
   assert.deepEqual([...contract.SETTING_KEYS], [
     'hideOldVideos',
     'hideGamesAndAds',
+    'hideShorts',
     'maxAgeHours',
     'channelMode',
     'blockKeywords',
@@ -65,6 +67,7 @@ test('the contract normalizes a full settings state', () => {
   assert.deepEqual(contract.normalizeSettings({}), {
     hideOldVideos: true,
     hideGamesAndAds: true,
+    hideShorts: false,
     maxAgeHours: 72,
     channelMode: 'off',
     blockKeywords: false,
@@ -89,6 +92,7 @@ test('the contract normalizes a full settings state', () => {
     {
       hideOldVideos: false,
       hideGamesAndAds: true,
+      hideShorts: false,
       maxAgeHours: 72,
       channelMode: 'selected',
       blockKeywords: false,

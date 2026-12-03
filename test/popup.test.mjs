@@ -54,6 +54,34 @@ test('popup saves toggles and the custom age limit across reopen', async () => {
   assert.equal(reopened.document.getElementById('maxAgeUnit').value, 'days');
 });
 
+test('the restored Shorts switch persists, synchronizes screens and rolls back failed saves', async () => {
+  const popup = mountPopup();
+  await popup.document.dispatchEvent('DOMContentLoaded');
+  const other = mountPopup();
+  await other.document.dispatchEvent('DOMContentLoaded');
+  const toggle = popup.document.getElementById('hideShorts');
+  assert.ok(toggle, 'the current popup exposes the Shorts switch');
+  assert.equal(toggle.checked, false);
+  assert.equal(toggle.disabled, false);
+  toggle.checked = true;
+  await toggle.dispatchEvent('change');
+  assert.equal(backend.state.hideShorts, true);
+  assert.equal(other.document.getElementById('hideShorts').checked, true);
+
+  const reopened = mountPopup();
+  await reopened.document.dispatchEvent('DOMContentLoaded');
+  assert.equal(reopened.document.getElementById('hideShorts').checked, true);
+  backend.failNextStorageWrite = true;
+  toggle.checked = false;
+  await toggle.dispatchEvent('change');
+  assert.equal(toggle.checked, true);
+  assert.equal(backend.state.hideShorts, true);
+  toggle.checked = false;
+  await toggle.dispatchEvent('change');
+  assert.equal(backend.state.hideShorts, false);
+  assert.equal(other.document.getElementById('hideShorts').checked, false);
+});
+
 test('the popup wires its controls from the shared settings contract', async () => {
   const popup = mountPopup();
   await popup.document.dispatchEvent('DOMContentLoaded');
@@ -635,6 +663,8 @@ function createBackend() {
       localState.channelCatalog = catalog;
     },
     reset() {
+      delete state.hideShorts;
+      delete state.removeYoutubeHeelsElements;
       Object.assign(state, {
         blockedUrls: [],
         hideOldVideos: true,

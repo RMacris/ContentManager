@@ -106,16 +106,16 @@ By understanding and using `.*`, you can effectively block a wide range of URLs 
 
 ## Features
 
-- **Default Blocked URLs:** Out of the box, this extension blocks time-wasting platforms like YouTube Shorts, TikTok, Instagram Reels, and X.com. These defaults can be toggled on and off as needed.
+- **URL blocking:** Add URL patterns for platforms like YouTube Shorts, TikTok, Instagram Reels and X.com. The URL block list starts empty.
 - **Custom URL Blocking:** Users can add or remove their own list of blocked URLs to tailor the extension to their specific needs.
 - **Simple User Interface:** An easy-to-use popup interface allows you to manage blocked URLs and toggle default settings with a single click.
 - **Side panel:** the popup has an **"Abrir no painel lateral"** button that opens the same screen in Chrome's Side Panel — the area on the right edge of the window — so the controls stay open while you browse.
-- **Non-Removable Defaults:** Critical distractions are always kept at bay, but can be toggled if absolutely necessary.
+- **Hide Shorts:** The **"Ocultar Shorts"** switch in **Filtro do YouTube** hides Shorts recommendation cards and empty shelves, including those from allowed or selected channels. It starts off and restores the old saved preference when present. Open Shorts players and saved lists are unaffected; use URL blocking to prevent access to `/shorts/`.
 - **Age filter on youtube.com:** Recommendation cards older than the selected limit are hidden (3 days by default; configurable from 1 to 365 days) — home, subscriptions, search results, channels and the sidebar. Shorts, history, liked videos, watch later, playlists and the player are never filtered.
 - **Games and ads off the feed:** The playables shelf cards and the sponsored cards (in-feed, search and sidebar slots) are hidden too — they carry no age, so they go whole. Both filters are toggled in the popup, on by default.
 - **Keyword and channel blocking:** One toggle hides any video whose title carries one of the keywords (shipped with the known AI terms — ChatGPT, Claude, Gemini, OpenAI, IA, AI and friends, in pt and en) or whose channel is on the channel list. Both lists are editable in the popup as badges with an "×" to remove and Enter to add; matching ignores accents, case and punctuation. The hiding mechanism is the same as the age filter's.
 - **Block button on YouTube:** a small chip next to the channel name — on the video owner, the channel header and video cards on hover — adds or removes that channel from the block list without opening the popup.
-- **Always-recommended channels (allowlist):** Pick subscribed channels that must never be filtered — not by keyword, not by age, not even if the channel is also blocked. The subscriptions catalog is collected from `youtube.com/feed/channels` and stored locally; the popup searches it by name as you type, and selected channels become badges with photo and name. Adding or removing takes effect immediately in open tabs.
+- **Always-recommended channels (allowlist):** Pick subscribed channels exempt from keyword, age and channel filters. The Shorts switch still applies. The subscriptions catalog is collected from `youtube.com/feed/channels` and stored locally; the popup searches it by name as you type, and selected channels become badges with photo and name. Adding or removing takes effect immediately in open tabs.
 
 ### How You Can Help
 
@@ -149,10 +149,11 @@ vezes" e "Novidade", o anúncio mostra "Patrocinado". Por isso eles têm interru
 no slot da coluna lateral. São cards de recomendação como os outros; o que os distingue é não haver
 publicação para julgar. A **prateleira** que ficar sem nenhum card visível também some, para o
 título não ficar solto sobre um vazio — mas só a que teve todos os cards escondidos pelo filtro; no
-filtro normal, a de Shorts continua de pé.
+filtro normal, a de Shorts continua de pé quando **"Ocultar Shorts"** está desligado.
 
-O popup tem três preferências: **"Ocultar vídeos antigos"**, a idade máxima em **horas ou dias** e
-**"Ocultar jogos e anúncios"**. Os dois interruptores ficam ligados por padrão; a idade começa em
+O popup oferece **"Ocultar vídeos antigos"**, a idade máxima em **horas ou dias**,
+**"Ocultar jogos e anúncios"** e **"Ocultar Shorts"**. Os dois primeiros interruptores ficam ligados
+por padrão; o de Shorts começa desligado e recupera a escolha antiga quando ela existe. A idade começa em
 3 dias. O seletor de unidade ao lado do número permite afinar o limite para poucas horas — útil
 quando o feed está barulhento — e troca a exibição sem mudar a duração escolhida. A página reage na hora: desligar um filtro devolve o que estava escondido sem recarregar, e
 os filtros são independentes. Nada é apagado ou guardado: o filtro só
@@ -287,7 +288,9 @@ configuração de fora. O que ela sabe mora no `chrome.storage` do próprio perf
 
 A seção **Filtro do YouTube** do popup tem duas caixas ligadas por padrão: **"Ocultar vídeos antigos"**
 (`hideOldVideos`) e **"Ocultar jogos e anúncios"** (`hideGamesAndAds`), além do limite **Idade máxima**
-(`maxAgeHours`, de 1 a 8760 horas, padrão 72; a tela mostra em dias quando a conta é exata). A seção
+e de **"Ocultar Shorts"** (`hideShorts`, desligado por padrão). A preferência antiga
+`removeYoutubeHeelsElements` é migrada na primeira leitura, preservando a escolha do usuário.
+O limite de idade usa `maxAgeHours` (de 1 a 8760 horas, padrão 72; a tela mostra em dias quando a conta é exata). A seção
 **Modo só inscrições** guarda `channelMode` (`off`/`selected`/`subscribed`) e a lista
 `selectedChannels` (nome + handle); a seção **Palavras-chave e canais** traz o interruptor
 `blockKeywords` (desligado por padrão) e as listas `blockedKeywords`/`blockedChannels`; a seção

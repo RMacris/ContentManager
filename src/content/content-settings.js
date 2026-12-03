@@ -51,6 +51,8 @@
     // uma aba aberta antes da migração esconderia a chave antiga em dias.
     defaults.maxAgeHours = null;
     defaults[contract.LEGACY_AGE_KEY] = null;
+    defaults.hideShorts = null;
+    defaults[contract.LEGACY_SHORTS_KEY] = null;
     for (let i = 0; i < contract.LIST_KEYS.length; i += 1) defaults[contract.LIST_KEYS[i]] = null;
     defaults[contract.SELECTED_LIST_KEY] = null;
     defaults[contract.ALLOWED_LIST_KEY] = null;

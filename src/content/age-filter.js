@@ -15,9 +15,10 @@
  * canal está na lista de canais (`blockedChannels`). A ocultação é a mesma da
  * idade: `display: none` com marca no card, sem remover nó.
  *
- * No filtro normal, Shorts ficam de fora: o bloqueio de URL que já existe
- * continua sendo o dono desse caminho. No modo só inscrições, porém, eles são
- * uma superfície de recomendação como as outras — inclusive o feed vertical
+ * O interruptor de Shorts esconde cards e prateleiras de recomendação, antes
+ * da allowlist e do modo de canais. Não oculta o player de um Short aberto:
+ * o bloqueio de URL continua sendo o dono desse caminho. No modo só inscrições,
+ * eles são uma superfície de recomendação como as outras — inclusive o feed vertical
  * de tela cheia (/shorts/<id>) — e obedecem à fonte escolhida. Histórico e
  * listas salvas continuam fora nos dois casos: ali a data é uma ação do
  * usuário ("Assistido há…"), não uma recomendação — e esconder o item apagaria
@@ -94,6 +95,7 @@
 
   let hidingAged = false;
   let hidingPromoted = false;
+  let hidingShorts = false;
   let blockingKeywords = false;
   let channelMode = settingsContract.DEFAULT_SETTINGS.channelMode;
   let blockedKeywords = [];
@@ -114,7 +116,7 @@
 
   /** Algum filtro ligado? Desligados todos, a página fica como o YouTube fez. */
   function isActive() {
-    return channelMode !== 'off' || hidingAged || hidingPromoted || blockingKeywords;
+    return channelMode !== 'off' || hidingAged || hidingPromoted || hidingShorts || blockingKeywords;
   }
 
   /**
@@ -124,6 +126,7 @@
   function applySettings(settings) {
     hidingAged = settings.hideOldVideos;
     hidingPromoted = settings.hideGamesAndAds;
+    hidingShorts = settings.hideShorts;
     maxAgeHours = settings.maxAgeHours;
     blockingKeywords = settings.blockKeywords;
     channelMode = settings.channelMode;
@@ -199,6 +202,7 @@
       const items = shelf.querySelectorAll(youtubeDom.selectors.shelfItem);
       let collapsed = items.length > 0;
       for (let j = 0; j < items.length && collapsed; j += 1) {
+        if (isNestedCard(items[j])) continue;
         if (items[j].getAttribute(OLD_ATTRIBUTE) !== '1') collapsed = false;
       }
       if (collapsed) hideShelf(shelf);
@@ -253,8 +257,8 @@
 
   /**
    * O canal do card está na allowlist? Casa pelo handle do link (`/@nome`) ou
-   * pelo nome exato normalizado. Quem está aqui nunca é escondido — a idade, a
-   * palavra-chave e até um canal bloqueado perdem para a allowlist.
+   * pelo nome exato normalizado. A idade, a palavra-chave e até um canal
+   * bloqueado perdem para a allowlist; o interruptor de Shorts é independente.
    */
   function isAllowedCard(read) {
     if (allowedChannels.length === 0) return false;
@@ -371,6 +375,11 @@
   function evaluateCard(card) {
     const read = youtubeDom.readCard(card);
 
+    if (hidingShorts && read.shorts && !read.shortsPlayer) {
+      hide(card);
+      return;
+    }
+
     if (channelMode !== 'off') {
       evaluateChannelMode(read, card);
       return;
@@ -393,7 +402,7 @@
       return;
     }
 
-    // Sempre recomendado vence tudo: a allowlist é a última palavra.
+    // A allowlist vence os filtros de idade, palavras-chave e canais.
     if (isAllowedCard(read)) {
       show(card);
       return;

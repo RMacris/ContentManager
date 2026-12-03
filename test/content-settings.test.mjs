@@ -19,6 +19,7 @@ const contentSettings = readFileSync(new URL('../src/content/content-settings.js
 const DEFAULTS = {
   hideOldVideos: true,
   hideGamesAndAds: true,
+  hideShorts: false,
   maxAgeHours: 72,
   channelMode: 'off',
   blockKeywords: false,
@@ -172,6 +173,15 @@ test('changing one key keeps the other saved values and normalizes invalid ages'
 
   run.change({ blockedChannels: { newValue: ['rick astley', 'Canal Ruim'] } });
   assert.deepEqual(plain(seen.at(-1).blockedChannels), ['rick astley', 'Canal Ruim']);
+});
+
+test('an open tab restores the legacy Shorts preference and follows the new switch', () => {
+  const run = createFeed({ stored: { removeYoutubeHeelsElements: true } });
+  const seen = [];
+  run.feed.subscribe((settings) => seen.push(settings));
+  assert.equal(seen.at(-1).hideShorts, true);
+  run.change({ hideShorts: { newValue: false } });
+  assert.equal(seen.at(-1).hideShorts, false);
 });
 
 test('a tab opened before the migration still reads the old age in days', () => {

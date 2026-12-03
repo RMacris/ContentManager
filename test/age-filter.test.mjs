@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
+import { FakeElement, shortsLockup, createFakeDocument } from './fixtures/youtube-dom.fixtures.mjs';
 
 const ageCore = readFileSync(new URL('../src/content/age-core.js', import.meta.url), 'utf8');
 const keywordCore = readFileSync(new URL('../src/content/keyword-core.js', import.meta.url), 'utf8');
@@ -463,7 +464,87 @@ test('the mode leaves the user own lists untouched', () => {
   assert.equal(playlist.style.display, '', 'a playlist the user opened is out of scope');
 });
 
-function runChannelModeScenario({ settings, catalog = [], cards, pathname = '/' }) {
+test('the Shorts switch hides recommendations and restores them live', () => {
+  const short = createKeywordCard({ title: 'Short', channel: 'Cozinha', shorts: true });
+  const video = createKeywordCard({ title: 'Vídeo normal', channel: 'Cozinha' });
+  short.style.display = 'flex';
+  const settings = { hideOldVideos: false, hideGamesAndAds: false, hideShorts: true };
+  const run = runChannelModeScenario({ settings, cards: [short, video] });
+  flushTimers(run.timers);
+  assert.equal(short.style.display, 'none');
+  assert.equal(video.style.display, '', 'regular videos stay visible with only Shorts filtering active');
+
+  run.change({ hideShorts: { newValue: false } });
+  flushTimers(run.timers);
+  assert.equal(short.style.display, 'flex', 'turning the switch off restores the original display');
+
+  const newShort = createKeywordCard({ title: 'Novo Short', channel: 'Cozinha', shorts: true });
+  run.cards.push(newShort);
+  run.change({ hideShorts: { newValue: true } });
+  flushTimers(run.timers);
+  assert.equal(newShort.style.display, 'none', 'new cards follow the enabled preference');
+});
+
+test('Shorts hiding wins over channel sources and the allowlist but preserves saved lists and playback', () => {
+  for (const channelMode of ['off', 'selected', 'subscribed']) {
+    const short = createKeywordCard({ title: 'Short', channel: 'Cozinha', handle: '@cozinha', shorts: true });
+    const settings = {
+      hideOldVideos: false, hideGamesAndAds: false, hideShorts: true, channelMode,
+      selectedChannels: [{ name: 'Cozinha', handle: '@cozinha' }],
+      allowedChannels: [{ name: 'Cozinha', handle: '@cozinha' }],
+    };
+    const run = runChannelModeScenario({ settings, catalog: settings.selectedChannels, cards: [short] });
+    flushTimers(run.timers);
+    assert.equal(short.style.display, 'none', `${channelMode} cannot override Shorts hiding`);
+    run.change({ hideShorts: { newValue: false } });
+    flushTimers(run.timers);
+    assert.equal(short.style.display, '', `${channelMode} resumes its normal policy`);
+  }
+
+  for (const pathname of ['/feed/history', '/playlist', '/shorts/abc']) {
+    const card = createKeywordCard({ title: 'Short', channel: 'Cozinha', shorts: true, player: pathname.startsWith('/shorts/') });
+    const run = runChannelModeScenario({
+      settings: { hideOldVideos: false, hideGamesAndAds: false, hideShorts: true },
+      cards: [card], pathname,
+    });
+    flushTimers(run.timers);
+    assert.equal(card.style.display, '', `${pathname} stays usable`);
+  }
+});
+
+test('Shorts shelves collapse for wrapped and modern standalone cards and return on toggle-off', () => {
+  const root = new FakeElement('div');
+  const shelf = new FakeElement('ytd-rich-shelf-renderer');
+  const wrapper = new FakeElement('ytd-rich-item-renderer');
+  const nested = shortsLockup();
+  const standalone = shortsLockup();
+  const otherShelf = new FakeElement('ytd-reel-shelf-renderer');
+  const video = new FakeElement('ytd-rich-item-renderer');
+  wrapper.append(nested);
+  shelf.append(wrapper, standalone);
+  otherShelf.append(video);
+  root.append(shelf, otherShelf);
+  for (const node of [root, shelf, wrapper, nested, standalone, otherShelf, video]) {
+    node.style = createKeywordCard({ title: '', channel: '' }).style;
+    Object.defineProperty(node, 'parentElement', { get() { return this.parentNode; } });
+  }
+  const run = runChannelModeScenario({
+    settings: { hideShorts: true, hideOldVideos: false, hideGamesAndAds: false },
+    cards: [], documentRoot: root,
+  });
+  flushTimers(run.timers);
+  assert.equal(wrapper.style.display, 'none');
+  assert.equal(standalone.style.display, 'none');
+  assert.equal(shelf.style.display, 'none', 'the title and empty space disappear with the Shorts');
+  assert.equal(otherShelf.style.display, '', 'unfiltered shelves stay visible');
+  run.change({ hideShorts: { newValue: false } });
+  flushTimers(run.timers);
+  assert.equal(wrapper.style.display, '');
+  assert.equal(standalone.style.display, '');
+  assert.equal(shelf.style.display, '');
+});
+
+function runChannelModeScenario({ settings, catalog = [], cards, pathname = '/', documentRoot = null }) {
   const timers = [];
   const storageListeners = [];
 
@@ -472,11 +553,13 @@ function runChannelModeScenario({ settings, catalog = [], cards, pathname = '/' 
     visibilityState: 'visible',
     addEventListener() {},
     querySelectorAll(selector) {
+      if (documentRoot !== null) return documentRoot.querySelectorAll(selector);
       if (selector.includes('data-yti-old')) return cards.filter((card) => card.getAttribute('data-yti-old') === '1');
       if (selector === 'ytd-rich-shelf-renderer') return [];
       return cards;
     },
     createTreeWalker(node) {
+      if (documentRoot !== null) return createFakeDocument().createTreeWalker(node);
       let index = 0;
       return {
         nextNode() {
@@ -529,6 +612,7 @@ function runChannelModeScenario({ settings, catalog = [], cards, pathname = '/' 
 
   return {
     timers,
+    cards,
     change(changes, area = 'sync') {
       storageListeners[0](changes, area);
     },

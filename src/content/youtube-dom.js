@@ -173,7 +173,7 @@
 
   /** Prateleira (home, jogos, Shorts): some se ficar sem card. */
   const SHELF_SELECTOR = 'ytd-rich-shelf-renderer, ytd-reel-shelf-renderer';
-  const SHELF_ITEM_SELECTOR = 'ytd-rich-item-renderer, ytd-reel-item-renderer';
+  const SHELF_ITEM_SELECTOR = 'ytd-rich-item-renderer,' + SHORTS_SELECTOR;
 
   /** A página de inscrições, de onde sai o catálogo de canais. */
   const CHANNELS_PAGE_PATH = '/feed/channels';
@@ -387,6 +387,9 @@
       },
       get shorts() {
         return shorts();
+      },
+      get shortsPlayer() {
+        return isShortsPlayerCard(card);
       },
       get video() {
         return video();

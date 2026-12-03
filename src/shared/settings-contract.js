@@ -22,6 +22,7 @@
   const DEFAULT_SETTINGS = Object.freeze({
     hideOldVideos: true,
     hideGamesAndAds: true,
+    hideShorts: false,
     maxAgeHours: 72,
     channelMode: 'off',
     blockKeywords: false,
@@ -38,6 +39,7 @@
 
   /** A chave antiga, em dias: só é lida para migrar o que já estava gravado. */
   const LEGACY_AGE_KEY = 'maxAgeDays';
+  const LEGACY_SHORTS_KEY = 'removeYoutubeHeelsElements';
   const LEGACY_MAX_AGE_DAYS = Object.freeze({ min: 1, max: 365 });
 
   const LIST_KEYS = Object.freeze(['blockedKeywords', 'blockedChannels']);
@@ -126,6 +128,7 @@
     return {
       hideOldVideos: saved.hideOldVideos !== false,
       hideGamesAndAds: saved.hideGamesAndAds !== false,
+      hideShorts: typeof saved.hideShorts === 'boolean' ? saved.hideShorts : saved[LEGACY_SHORTS_KEY] === true,
       maxAgeHours: normalizeMaxAgeHours(saved.maxAgeHours, saved[LEGACY_AGE_KEY]),
       channelMode: normalizeChannelMode(saved.channelMode),
       blockKeywords: saved.blockKeywords === true,
@@ -223,6 +226,7 @@
     LIMITS,
     HOURS_PER_DAY,
     LEGACY_AGE_KEY,
+    LEGACY_SHORTS_KEY,
     CHANNEL_MODES,
     LIST_KEYS,
     SELECTED_LIST_KEY,

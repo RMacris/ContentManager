@@ -102,6 +102,8 @@ beforeEach(() => {
   storage.blockedUrls = [];
   storage.hideOldVideos = true;
   storage.hideGamesAndAds = true;
+  delete storage.hideShorts;
+  delete storage.removeYoutubeHeelsElements;
   storage.maxAgeHours = 72;
   delete storage.maxAgeDays;
   storage.channelMode = 'off';
@@ -160,6 +162,7 @@ test('settings persist an independent toggle and a custom recommendation age', a
   assert.deepEqual(saved, {
     hideOldVideos: false,
     hideGamesAndAds: true,
+    hideShorts: false,
     maxAgeHours: 336,
     channelMode: 'off',
     blockKeywords: false,
@@ -191,6 +194,17 @@ test('the channel mode and the selected channel list persist', async () => {
 
   await assert.rejects(saveSettings({ channelMode: 'closed' }), /modo de canais/);
   assert.equal(storage.channelMode, 'selected', 'a rejected mode is not saved');
+});
+
+test('the old Shorts preference migrates and the new switch takes precedence', async () => {
+  storage.removeYoutubeHeelsElements = true;
+  delete storage.hideShorts;
+  assert.equal((await getSettings()).hideShorts, true);
+  assert.equal(storage.hideShorts, true, 'the migrated preference is persisted');
+  await saveSettings({ hideShorts: false });
+  assert.equal((await getSettings()).hideShorts, false, 'the legacy value cannot turn the switch back on');
+  await assert.rejects(saveSettings({ hideShorts: 'yes' }), /interruptor/);
+  assert.equal(storage.hideShorts, false);
 });
 
 test('the first read migrates the old day setting to hours once', async () => {
@@ -327,6 +341,7 @@ test('the service worker takes defaults and limits from the shared contract', ()
   assert.deepEqual(DEFAULT_SETTINGS, {
     hideOldVideos: true,
     hideGamesAndAds: true,
+    hideShorts: false,
     maxAgeHours: 72,
     channelMode: 'off',
     blockKeywords: false,

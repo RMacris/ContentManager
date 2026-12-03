@@ -92,6 +92,8 @@ export async function getSettings() {
     // `null` revela se a chave existe; o padrão esconderia a migração.
     maxAgeHours: null,
     [contract.LEGACY_AGE_KEY]: null,
+    hideShorts: null,
+    [contract.LEGACY_SHORTS_KEY]: null,
     blockedKeywords: null,
     blockedChannels: null,
     selectedChannels: null,
@@ -103,6 +105,9 @@ export async function getSettings() {
   // dias uma única vez. Depois disso a extensão só lê `maxAgeHours`.
   if (!contract.isValidMaxAgeHours(saved.maxAgeHours)) {
     await chrome.storage.sync.set({ maxAgeHours: settings.maxAgeHours });
+  }
+  if (typeof saved.hideShorts !== 'boolean') {
+    await chrome.storage.sync.set({ hideShorts: settings.hideShorts });
   }
 
   return settings;
@@ -117,7 +122,7 @@ export async function saveSettings(patch) {
   if (unknownKey !== undefined) throw new Error(`Configuração desconhecida: ${unknownKey}.`);
 
   const validated = {};
-  for (const key of ['hideOldVideos', 'hideGamesAndAds', 'blockKeywords']) {
+  for (const key of ['hideOldVideos', 'hideGamesAndAds', 'hideShorts', 'blockKeywords']) {
     if (Object.prototype.hasOwnProperty.call(patch, key)) {
       if (typeof patch[key] !== 'boolean') {
         throw new TypeError('O valor do interruptor deve ser verdadeiro ou falso.');

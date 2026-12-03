@@ -23,6 +23,7 @@ async function initialize() {
   document.getElementById('blockForm').addEventListener('submit', handleBlockUrl);
   document.getElementById('hideOldVideos').addEventListener('change', handleHideOldVideos);
   document.getElementById('hideGamesAndAds').addEventListener('change', handleHideGamesAndAds);
+  document.getElementById('hideShorts').addEventListener('change', handleHideShorts);
   document.getElementById('maxAge').addEventListener('change', handleMaxAgeChange);
   document.getElementById('maxAgeUnit').addEventListener('change', handleMaxAgeUnitChange);
   document.getElementById('blockKeywords').addEventListener('change', handleBlockKeywords);
@@ -85,6 +86,7 @@ function applySettingsChanges(changes) {
   }
   if (changes.hideOldVideos) savedSettings.hideOldVideos = changes.hideOldVideos.newValue !== false;
   if (changes.hideGamesAndAds) savedSettings.hideGamesAndAds = changes.hideGamesAndAds.newValue !== false;
+  if (changes.hideShorts) savedSettings.hideShorts = changes.hideShorts.newValue === true;
   if (changes.blockKeywords) savedSettings.blockKeywords = changes.blockKeywords.newValue === true;
   if (changes.maxAgeHours) {
     const maxAgeHours = Number(changes.maxAgeHours.newValue);
@@ -224,6 +226,7 @@ async function loadStatus() {
   const controls = [
     document.getElementById('hideOldVideos'),
     document.getElementById('hideGamesAndAds'),
+    document.getElementById('hideShorts'),
     document.getElementById('maxAge'),
     document.getElementById('maxAgeUnit'),
     document.getElementById('blockKeywords'),
@@ -257,6 +260,7 @@ async function loadStatus() {
 function updateSettingsControls() {
   document.getElementById('hideOldVideos').checked = savedSettings.hideOldVideos;
   document.getElementById('hideGamesAndAds').checked = savedSettings.hideGamesAndAds;
+  document.getElementById('hideShorts').checked = savedSettings.hideShorts;
   updateAgeControls();
   document.getElementById('blockKeywords').checked = savedSettings.blockKeywords;
   renderKeywordList();
@@ -312,6 +316,13 @@ async function handleHideGamesAndAds() {
   const checked = control.checked;
   const message = checked ? 'Jogos e anúncios serão ocultados.' : 'Jogos e anúncios ficarão visíveis.';
   await persistSetting('hideGamesAndAds', checked, control, message);
+}
+
+async function handleHideShorts() {
+  const control = document.getElementById('hideShorts');
+  const checked = control.checked;
+  const message = checked ? 'Cards e prateleiras de Shorts serão ocultados.' : 'Cards e prateleiras de Shorts ficarão visíveis.';
+  await persistSetting('hideShorts', checked, control, message);
 }
 
 /**

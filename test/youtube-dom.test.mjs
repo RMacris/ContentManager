@@ -169,6 +169,7 @@ test('Shorts lockups and cards with a Shorts link are recognized', () => {
   const dom = createReader();
 
   assert.equal(dom.readCard(shortsLockup()).shorts, true);
+  assert.equal(dom.readCard(shortsLockup()).shortsPlayer, false);
   assert.equal(dom.readCard(shortsLinkCard()).shorts, true);
 });
 
@@ -179,6 +180,7 @@ test('the full-screen Shorts player reads its title and the channel that owns th
 
   assert.equal(read.promoted, false);
   assert.equal(read.shorts, true, 'the player item is a Shorts surface');
+  assert.equal(read.shortsPlayer, true);
   assert.equal(read.title, 'Melhor Short', 'the title of the played Short is read');
   assert.equal(read.channels.length, 1, 'the description panel link is not the owner of the Short');
   assert.equal(read.channels[0].name, 'Rick Astley');
