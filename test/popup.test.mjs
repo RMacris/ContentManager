@@ -457,6 +457,25 @@ test('saving settings revives the filter in open YouTube tabs', async () => {
   ]);
 });
 
+test('the allowlist photo appears when the catalog arrives after the first render', async () => {
+  backend.setChannelCatalog({
+    updatedAt: 1,
+    channels: [{ name: 'Tech Brasil', handle: '@TechBR', avatarUrl: 'https://yt3.example/tech.jpg' }],
+  });
+  backend.state.allowedChannels = [{ name: 'Tech Brasil', handle: '@TechBR' }];
+
+  const popup = mountPopup();
+  await popup.document.dispatchEvent('DOMContentLoaded');
+
+  const badge = popup.document.getElementById('allowedBadges').children[0];
+  assert.ok(badge, 'the allowlisted channel is on screen before the catalog message resolves');
+  assert.equal(
+    badge.children[0].src,
+    'https://yt3.example/tech.jpg',
+    'the badge is redrawn with the indexed catalog photo',
+  );
+});
+
 test('subscribed channels are searched and added to the allowlist with photo', async () => {
   backend.setChannelCatalog({
     updatedAt: 123,
@@ -493,6 +512,113 @@ test('subscribed channels are searched and added to the allowlist with photo', a
   assert.equal(popup.document.getElementById('allowedEmpty').hidden, false);
 });
 
+test('the popup stays usable when the worker never answers and reports the timeout', async () => {
+  backend.state.hideShorts = true;
+  backend.hangMessages = true;
+  const timers = createManualTimers();
+  const popup = mountPopup({ timers });
+
+  const ready = popup.document.dispatchEvent('DOMContentLoaded');
+  await flushMicrotasks();
+
+  const toggle = popup.document.getElementById('hideShorts');
+  assert.equal(toggle.disabled, false, 'the controls enable from storage without the worker');
+  assert.equal(toggle.checked, true, 'the stored value is on screen before any worker reply');
+
+  timers.runAll();
+  await ready;
+
+  assert.match(
+    popup.document.getElementById('filterMessage').textContent,
+    /não respondeu a tempo/,
+    'the timeout is visible instead of an indefinite disabled shell',
+  );
+  assert.equal(toggle.disabled, false, 'the timeout leaves the controls enabled');
+});
+
+test('a save that times out rolls back and re-enables the control', async () => {
+  const timers = createManualTimers();
+  const popup = mountPopup({ timers });
+  await popup.document.dispatchEvent('DOMContentLoaded');
+
+  backend.hangMessages = true;
+  const toggle = popup.document.getElementById('hideOldVideos');
+  toggle.checked = false;
+  const pending = toggle.dispatchEvent('change');
+
+  assert.equal(toggle.disabled, true, 'the control is disabled while the save is pending');
+  timers.runAll();
+  await pending;
+
+  assert.equal(toggle.disabled, false, 'the timeout re-enables the control');
+  assert.equal(toggle.checked, true, 'a timed-out save rolls back to the stored value');
+  assert.match(popup.document.getElementById('filterMessage').textContent, /não respondeu a tempo/);
+});
+
+test('a storage change redraws only its list and skips the hidden selected panel', async () => {
+  backend.setChannelCatalog({
+    updatedAt: 1,
+    channels: [{ name: 'Tech Brasil', handle: '@TechBR', avatarUrl: 'https://yt3.example/tech.jpg' }],
+  });
+  backend.state.allowedChannels = [{ name: 'Tech Brasil', handle: '@TechBR' }];
+
+  const popup = mountPopup();
+  await popup.document.dispatchEvent('DOMContentLoaded');
+
+  const allowedBadges = popup.document.getElementById('allowedBadges');
+  const allowedBefore = allowedBadges.children[0];
+  assert.ok(allowedBefore, 'the allowlist badge is rendered at boot');
+
+  await backend.emitStorageChange({
+    blockedChannels: { oldValue: [], newValue: ['Canal Ruim'] },
+  });
+
+  assert.equal(popup.document.getElementById('channelBadges').children.length, 1);
+  assert.equal(
+    allowedBadges.children[0],
+    allowedBefore,
+    'the untouched allowlist keeps its nodes instead of being rebuilt',
+  );
+
+  const selectedBadges = popup.document.getElementById('selectedBadges');
+  assert.equal(selectedBadges.children.length, 0, 'the hidden selected panel is not drawn');
+
+  await backend.emitStorageChange({
+    selectedChannels: { oldValue: [], newValue: [{ name: 'Tech Brasil', handle: '@TechBR' }] },
+  });
+  assert.equal(selectedBadges.children.length, 0, 'changes to the hidden panel stay undrawn');
+
+  await backend.emitStorageChange({
+    channelMode: { oldValue: 'off', newValue: 'selected' },
+  });
+  assert.equal(popup.document.getElementById('selectedChannelsPanel').hidden, false);
+  assert.equal(selectedBadges.children.length, 1, 'the panel renders when it becomes visible');
+});
+
+function createManualTimers() {
+  let nextId = 0;
+  const callbacks = new Map();
+  return {
+    setTimeout(callback) {
+      nextId += 1;
+      callbacks.set(nextId, callback);
+      return nextId;
+    },
+    clearTimeout(id) {
+      callbacks.delete(id);
+    },
+    runAll() {
+      const pending = [...callbacks.values()];
+      callbacks.clear();
+      pending.forEach((callback) => callback());
+    },
+  };
+}
+
+async function flushMicrotasks() {
+  for (let i = 0; i < 25; i += 1) await Promise.resolve();
+}
+
 function createBackend() {
   const state = {
     blockedUrls: [],
@@ -512,6 +638,7 @@ function createBackend() {
   let failNextStorageWrite = false;
   let failNextRuleUpdate = false;
   let failNextMessage = false;
+  let hangMessages = false;
   let injections = [];
   let sidePanelCalls = [];
   const storageListeners = [];
@@ -527,6 +654,7 @@ function createBackend() {
       },
       getURL: () => 'chrome-extension://test-extension/',
       sendMessage(message) {
+        if (hangMessages) return new Promise(() => {});
         if (failNextMessage) {
           failNextMessage = false;
           return Promise.reject(new Error('Could not establish connection. Receiving end does not exist.'));
@@ -655,6 +783,9 @@ function createBackend() {
     set failNextMessage(value) {
       failNextMessage = value;
     },
+    set hangMessages(value) {
+      hangMessages = value;
+    },
     async emitStorageChange(changes, area = 'sync') {
       for (const [key, change] of Object.entries(changes)) state[key] = change.newValue;
       await Promise.all(storageListeners.map((listener) => listener(changes, area)));
@@ -684,11 +815,16 @@ function createBackend() {
       failNextStorageWrite = false;
       failNextRuleUpdate = false;
       failNextMessage = false;
+      hangMessages = false;
     },
   };
 }
 
-function mountPopup() {
+function mountPopup(options = {}) {
+  const timers = options.timers ?? {
+    setTimeout: (callback, ms) => setTimeout(callback, ms),
+    clearTimeout: (id) => clearTimeout(id),
+  };
   const elements = new Map();
   const idPattern = /<([a-z][\w-]*)\b([^>]*\bid="([^"]+)"[^>]*)>/gi;
   let match = idPattern.exec(popupHtml);
@@ -724,7 +860,12 @@ function mountPopup() {
     },
   };
 
-  runInNewContext(popupScripts.map((script) => script.source).join('\n'), { chrome: backend.chrome, document }, { filename: 'popup.js' });
+  runInNewContext(popupScripts.map((script) => script.source).join('\n'), {
+    chrome: backend.chrome,
+    document,
+    setTimeout: timers.setTimeout,
+    clearTimeout: timers.clearTimeout,
+  }, { filename: 'popup.js' });
   return { document };
 }
 
