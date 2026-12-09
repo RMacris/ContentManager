@@ -37,6 +37,8 @@
   /** As chaves que a leitura inicial precisa devolver, inclusive as listas. */
   const READ_DEFAULTS = buildReadDefaults();
   const READ_CATALOG_DEFAULTS = Object.freeze({ channelCatalog: null });
+  /** O handshake do service worker; a constante é o contrato entre os dois. */
+  const PROBE_ACTION = 'probeFilterContentScript';
 
   const subscribers = [];
   let current = contract.normalizeSettings({});
@@ -207,7 +209,65 @@
     });
   }
 
+  /**
+   * Relê as preferências por inteiro e entrega aos assinantes. O service
+   * worker usa o handshake quando pula a injeção: mesmo que o evento de
+   * `storage` tenha se perdido, a página aplica o estado mais novo.
+   */
+  function refreshFromStorage() {
+    return new Promise((resolve) => {
+      try {
+        chrome.storage.sync.get(READ_DEFAULTS, (saved) => {
+          const failed = typeof chrome.runtime !== 'undefined' && chrome.runtime.lastError;
+          if (failed) {
+            resolve(false);
+            return;
+          }
+          // Uma leitura inicial atrasada não pode sobrescrever este resultado.
+          revision += 1;
+          current = contract.normalizeSettings(saved);
+          loaded = true;
+          notify();
+          resolve(true);
+        });
+      } catch (error) {
+        resolve(false);
+      }
+    });
+  }
+
+  /**
+   * O service worker pergunta se este content script ainda está vivo e qual é
+   * a versão. Responder só depois da releitura garante que a aba já aplicou o
+   * estado salvo quando o handshake termina.
+   */
+  function listenForProbe() {
+    if (typeof chrome === 'undefined' || !chrome.runtime || !chrome.runtime.onMessage) return;
+    chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+      if (message === null || typeof message !== 'object' || message.action !== PROBE_ACTION) {
+        return false;
+      }
+      refreshFromStorage().then(() => {
+        try {
+          sendResponse({ ok: true, version: extensionVersion() });
+        } catch (error) {
+          // A aba navegou e o canal da mensagem já fechou.
+        }
+      });
+      return true;
+    });
+  }
+
+  function extensionVersion() {
+    try {
+      return chrome.runtime.getManifest().version;
+    } catch (error) {
+      return '';
+    }
+  }
+
   listenForChanges();
+  listenForProbe();
   read();
 
   root.YTIContentSettings = Object.freeze({ subscribe });

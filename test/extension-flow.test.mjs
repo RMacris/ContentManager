@@ -19,15 +19,27 @@ let failNextRuleUpdate = false;
 let injectedTabs = [];
 let lastTabsQuery = null;
 let failInjectionForTab = null;
+let probedTabs = [];
+let liveContentScriptTabs = new Set();
+let contentScriptVersion = 'test-version';
+let manifestVersion = 'test-version';
 
 globalThis.chrome = {
   runtime: {
     getURL: () => 'chrome-extension://test-extension/',
+    getManifest: () => ({ version: manifestVersion }),
   },
   tabs: {
     async query(queryInfo) {
       lastTabsQuery = queryInfo;
       return [{ id: 1 }, { id: 2 }, { id: 99 }];
+    },
+    async sendMessage(tabId, message) {
+      probedTabs.push({ tabId, message });
+      if (!liveContentScriptTabs.has(tabId)) {
+        throw new Error('Could not establish connection. Receiving end does not exist.');
+      }
+      return { ok: true, version: contentScriptVersion };
     },
   },
   scripting: {
@@ -96,7 +108,9 @@ const {
   DEFAULT_SETTINGS,
 } = await import('../src/background/settings.js?extension-flow-test');
 const { LIMITS } = globalThis.YTISettingsContract;
-const { injectFilterIntoOpenTabs } = await import('../src/background/injection.js?extension-flow-test');
+const { injectFilterIntoOpenTabs, refreshFilterInOpenTabs } = await import(
+  '../src/background/injection.js?extension-flow-test'
+);
 
 beforeEach(() => {
   storage.blockedUrls = [];
@@ -118,6 +132,10 @@ beforeEach(() => {
   injectedTabs = [];
   lastTabsQuery = null;
   failInjectionForTab = null;
+  probedTabs = [];
+  liveContentScriptTabs = new Set();
+  contentScriptVersion = 'test-version';
+  manifestVersion = 'test-version';
 });
 
 test('adding a regex creates a working DNR rule and persists it', async () => {
@@ -289,6 +307,39 @@ test('reloading the extension revives the filter in open YouTube tabs without a 
     'src/content/channel-button.js',
     'src/content/age-filter.js',
   ]);
+});
+
+test('a refresh asks the live content script to re-read and injects only the missing ones', async () => {
+  liveContentScriptTabs = new Set([1, 99]);
+
+  await refreshFilterInOpenTabs();
+
+  assert.equal(lastTabsQuery.url, 'https://www.youtube.com/*');
+  assert.deepEqual(
+    probedTabs.map(({ tabId }) => tabId),
+    [1, 2, 99],
+    'every open YouTube tab is probed',
+  );
+  assert.deepEqual(probedTabs[0].message, { action: 'probeFilterContentScript' });
+  assert.deepEqual(
+    injectedTabs.map(({ tabId }) => tabId),
+    [2],
+    'only the tab without a live content script is injected',
+  );
+});
+
+test('a content script from another version is replaced by injection', async () => {
+  liveContentScriptTabs = new Set([1, 2, 99]);
+  contentScriptVersion = '2.9.0';
+  manifestVersion = '2.10.2';
+
+  await refreshFilterInOpenTabs();
+
+  assert.deepEqual(
+    injectedTabs.map(({ tabId }) => tabId),
+    [1, 2, 99],
+    'a stale content script does not skip the injection',
+  );
 });
 
 test('the subscriptions catalog merges what the channels page collected', async () => {

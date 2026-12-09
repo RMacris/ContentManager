@@ -37,11 +37,21 @@ function plain(value) {
 
 function createFeed({ stored = {}, localStored = {}, deferredRead = false } = {}) {
   const listeners = [];
+  const messageListeners = [];
   let finishSync = null;
   let finishLocal = null;
 
   const chrome = {
-    runtime: { id: 'extension-id', lastError: null },
+    runtime: {
+      id: 'extension-id',
+      lastError: null,
+      getManifest: () => ({ version: 'test-version' }),
+      onMessage: {
+        addListener(listener) {
+          messageListeners.push(listener);
+        },
+      },
+    },
     storage: {
       sync: {
         get(defaults, callback) {
@@ -72,6 +82,7 @@ function createFeed({ stored = {}, localStored = {}, deferredRead = false } = {}
     feed: sandbox.YTIContentSettings,
     sandbox,
     chrome,
+    stored,
     listeners,
     read() {
       if (finishSync === null || finishLocal === null) throw new Error('the feed has no pending read');
@@ -82,6 +93,23 @@ function createFeed({ stored = {}, localStored = {}, deferredRead = false } = {}
     },
     change(changes, area = 'sync') {
       for (const listener of listeners) listener(changes, area);
+    },
+    /** Entrega uma mensagem como o `tabs.sendMessage` do service worker faria. */
+    probe(message) {
+      return new Promise((resolve) => {
+        let answered = false;
+        const sendResponse = (value) => {
+          if (answered) return;
+          answered = true;
+          resolve({ handled: true, response: value });
+        };
+
+        let handled = false;
+        for (const listener of messageListeners) {
+          if (listener(message, {}, sendResponse) === true) handled = true;
+        }
+        if (!handled) resolve({ handled: false });
+      });
     },
   };
 }
@@ -206,6 +234,32 @@ test('an unsubscribe stops delivery and an unrelated area is ignored', () => {
   assert.equal(kept.length, 2, 'the remaining subscriber gets the sync change only');
   assert.equal(dropped.length, 1, 'the unsubscribed listener does not receive the change');
   assert.equal(kept.at(-1).hideOldVideos, false);
+});
+
+test('the handshake answers with the extension version and re-reads the saved settings', async () => {
+  const run = createFeed({ stored: { hideOldVideos: true, maxAgeHours: 72 } });
+  const seen = [];
+  run.feed.subscribe((settings) => seen.push(settings));
+  assert.equal(seen.at(-1).hideOldVideos, true);
+
+  // A escrita chega ao storage, mas o evento `storage.onChanged` não é
+  // entregue (é o caso que o handshake existe para cobrir).
+  run.stored.hideOldVideos = false;
+  run.stored.maxAgeHours = 336;
+
+  const outcome = await run.probe({ action: 'probeFilterContentScript' });
+
+  assert.deepEqual(plain(outcome), { handled: true, response: { ok: true, version: 'test-version' } });
+  assert.equal(seen.at(-1).hideOldVideos, false, 'the page applies the freshly saved switch');
+  assert.equal(seen.at(-1).maxAgeHours, 336, 'the page applies the freshly saved age');
+});
+
+test('an unrelated message is not answered by the settings handshake', async () => {
+  const run = createFeed();
+
+  const outcome = await run.probe({ action: 'status' });
+
+  assert.deepEqual(outcome, { handled: false });
 });
 
 test('a live feed is kept on re-injection; an orphaned one is replaced', () => {
