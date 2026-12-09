@@ -457,6 +457,25 @@ test('saving settings revives the filter in open YouTube tabs', async () => {
   ]);
 });
 
+test('the allowlist photo appears when the catalog arrives after the first render', async () => {
+  backend.setChannelCatalog({
+    updatedAt: 1,
+    channels: [{ name: 'Tech Brasil', handle: '@TechBR', avatarUrl: 'https://yt3.example/tech.jpg' }],
+  });
+  backend.state.allowedChannels = [{ name: 'Tech Brasil', handle: '@TechBR' }];
+
+  const popup = mountPopup();
+  await popup.document.dispatchEvent('DOMContentLoaded');
+
+  const badge = popup.document.getElementById('allowedBadges').children[0];
+  assert.ok(badge, 'the allowlisted channel is on screen before the catalog message resolves');
+  assert.equal(
+    badge.children[0].src,
+    'https://yt3.example/tech.jpg',
+    'the badge is redrawn with the indexed catalog photo',
+  );
+});
+
 test('subscribed channels are searched and added to the allowlist with photo', async () => {
   backend.setChannelCatalog({
     updatedAt: 123,

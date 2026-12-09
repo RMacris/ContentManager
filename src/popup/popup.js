@@ -793,6 +793,10 @@ async function loadChannelCatalog() {
     }
     channelCatalog = response.catalog.channels;
     indexChannelCatalog();
+    // O boot pode ter desenhado as badges antes de o catálogo chegar; agora
+    // que o índice existe, as fotos das listas visíveis são refeitas.
+    renderAllowedChannels();
+    renderSelectedChannels();
     document.getElementById('allowHint').textContent =
       channelCatalog.length === 0
         ? 'Nenhum canal coletado ainda. Abra a página de inscrições para a extensão guardar a lista.'
