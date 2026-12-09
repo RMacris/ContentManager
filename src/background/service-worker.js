@@ -7,7 +7,7 @@
  */
 import { addBlockRule, getBlockedUrls, initializeRules, removeBlockRule } from './blocking.js';
 import { getChannelCatalog, saveChannelCatalog } from './channels.js';
-import { injectFilterIntoOpenTabs } from './injection.js';
+import { injectFilterIntoOpenTabs, refreshFilterInOpenTabs } from './injection.js';
 import { getSettings, initializeKeywordLists, saveSettings } from './settings.js';
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -60,12 +60,16 @@ async function handleMessage(message) {
       return { action: 'saveChannelCatalog', ok: true, count: catalog.channels.length };
     }
 
-    case 'saveSettings':
-      await saveSettings(message.patch ?? {});
-      // Salvar no popup também revive as abas abertas: se o content script
-      // delas morreu (extensão recarregada), a mudança passa a valer na hora.
-      await injectFilterIntoOpenTabs();
-      return { action: 'saveSettings', ok: true, settings: await getSettings() };
+    case 'saveSettings': {
+      const settings = await saveSettings(message.patch ?? {});
+      // A resposta sai antes do refresh. O popup não pode esperar a main
+      // thread de uma aba ocupada (o filtro a segura por segundos). O refresh
+      // continua como uma cadeia de chamadas de API da extensão, que mantêm o
+      // service worker vivo; abas vivas só releem as preferências pelo
+      // handshake e as órfãs (extensão recarregada) recebem a injeção.
+      void refreshFilterInOpenTabs();
+      return { action: 'saveSettings', ok: true, settings };
+    }
 
     default:
       return { action: 'error', message: 'ação desconhecida' };
