@@ -9,9 +9,28 @@ const channelRules = globalThis.YTIChannelRules;
 const settingsContract = globalThis.YTISettingsContract;
 
 const MAX_SUGGESTIONS = 8;
+/** Sem teto, um service worker travado prende o popup numa casca desativada. */
+const MESSAGE_TIMEOUT_MS = 4000;
+/** A leitura local não depende do worker; ainda assim, nunca prende a tela. */
+const SETTINGS_READ_TIMEOUT_MS = 4000;
+const FILTER_CONTROL_IDS = [
+  'hideOldVideos',
+  'hideGamesAndAds',
+  'hideShorts',
+  'maxAge',
+  'maxAgeUnit',
+  'blockKeywords',
+  'channelMode',
+  'selectedInput',
+  'addSelected',
+];
 
 let savedSettings = settingsContract.normalizeSettings({});
 let channelCatalog = [];
+let channelCatalogByHandle = new Map();
+let channelCatalogByName = new Map();
+let pendingSettingsRender = null;
+let settingsRenderQueued = false;
 let allowMatches = [];
 let selectedMatches = [];
 let displayedAgeUnit = 'days';
@@ -99,7 +118,63 @@ function applySettingsChanges(changes) {
     if (settingsContract.isValidChannelMode(channelMode)) savedSettings.channelMode = channelMode;
   }
 
-  updateSettingsControls();
+  queueSettingsRender(changes);
+}
+
+/**
+ * Uma mudança de storage pode chegar em rajada (o worker grava migrações e
+ * listas, e popup + painel escutam a mesma chave). Coalescer num microtask
+ * evita re-render repetido e mantém só as listas que mudaram.
+ */
+function queueSettingsRender(changes) {
+  for (const key of settingsContract.SETTING_KEYS) {
+    if (!Object.prototype.hasOwnProperty.call(changes, key)) continue;
+    if (pendingSettingsRender === null) pendingSettingsRender = new Set();
+    pendingSettingsRender.add(key);
+  }
+  if (pendingSettingsRender === null || settingsRenderQueued) return;
+
+  settingsRenderQueued = true;
+  Promise.resolve().then(flushSettingsRender);
+}
+
+function flushSettingsRender() {
+  settingsRenderQueued = false;
+  const pending = pendingSettingsRender ?? new Set();
+  pendingSettingsRender = null;
+  for (const key of pending) renderSettingsChange(key);
+}
+
+function renderSettingsChange(key) {
+  switch (key) {
+    case 'hideOldVideos':
+    case 'hideGamesAndAds':
+    case 'hideShorts':
+    case 'blockKeywords':
+      document.getElementById(key).checked = savedSettings[key];
+      break;
+    case 'maxAgeHours':
+      updateAgeControls();
+      break;
+    case 'blockedKeywords':
+      renderKeywordList();
+      break;
+    case 'blockedChannels':
+      renderChannelList();
+      break;
+    case 'allowedChannels':
+      renderAllowedChannels();
+      break;
+    case 'selectedChannels':
+      renderSelectedChannels();
+      updateModeHint();
+      break;
+    case 'channelMode':
+      renderChannelMode();
+      break;
+    default:
+      break;
+  }
 }
 
 /**
@@ -222,39 +297,50 @@ async function handleRemoveBlockRule(ruleId, button) {
 
 /* -------------------------------------------------------------------- filtro */
 
+/**
+ * O popup abre com o que já está gravado no storage — uma leitura local, sem
+ * passar pelo service worker. Só depois o worker é consultado para semear a
+ * lista inicial e gravar migrações; a resposta dele não é necessária para a
+ * tela ficar utilizável. Se o worker travar, o timeout vira uma mensagem e os
+ * controles continuam ligados.
+ */
 async function loadStatus() {
-  const controls = [
-    document.getElementById('hideOldVideos'),
-    document.getElementById('hideGamesAndAds'),
-    document.getElementById('hideShorts'),
-    document.getElementById('maxAge'),
-    document.getElementById('maxAgeUnit'),
-    document.getElementById('blockKeywords'),
-    document.getElementById('channelMode'),
-    document.getElementById('selectedInput'),
-    document.getElementById('addSelected'),
-  ];
-  controls.forEach((control) => {
-    control.disabled = true;
-  });
-
   try {
-    const status = await sendMessage({ action: 'status' });
-    if (status.action !== 'status' || !status.settings) {
-      throw new Error('Não foi possível carregar as preferências do filtro.');
-    }
-    savedSettings = settingsContract.normalizeSettings(status.settings);
+    savedSettings = await withTimeout(
+      readStoredSettings(),
+      'Não foi possível ler as preferências salvas a tempo. Tente novamente.',
+      SETTINGS_READ_TIMEOUT_MS,
+    );
     updateSettingsControls();
   } catch (error) {
     savedSettings = settingsContract.normalizeSettings({});
     updateSettingsControls();
     displayMessage('filterMessage', error.message, true);
   } finally {
-    controls.forEach((control) => {
-      control.disabled = false;
-    });
-    renderChannelMode();
+    // Nunca deixar a tela numa casca desativada, mesmo com a leitura travada.
+    setFilterControlsDisabled(false);
   }
+
+  try {
+    // Semeia a lista inicial e grava migrações; as chaves que mudarem chegam
+    // pelo storage.onChanged. O corpo da resposta não é a fonte da tela.
+    await sendMessage({ action: 'status' });
+  } catch (error) {
+    displayMessage('filterMessage', error.message, true);
+  }
+}
+
+/** Lê o storage da extensão; o contrato escolhe e normaliza as chaves. */
+async function readStoredSettings() {
+  const saved = await chrome.storage.sync.get(null);
+  return settingsContract.normalizeSettings(saved);
+}
+
+function setFilterControlsDisabled(disabled) {
+  FILTER_CONTROL_IDS.forEach((id) => {
+    const control = document.getElementById(id);
+    if (control) control.disabled = disabled;
+  });
 }
 
 function updateSettingsControls() {
@@ -265,8 +351,9 @@ function updateSettingsControls() {
   document.getElementById('blockKeywords').checked = savedSettings.blockKeywords;
   renderKeywordList();
   renderChannelList();
-  renderSelectedChannels();
   renderAllowedChannels();
+  // O painel de selecionados só é desenhado quando visível; quem o torna
+  // visível (renderChannelMode) cuida de preenchê-lo.
   renderChannelMode();
 }
 
@@ -413,7 +500,10 @@ function renderChannelMode() {
   document.getElementById('channelModeSourceField').disabled = !active;
   document.getElementById('channelSourceSelected').disabled = !active;
   document.getElementById('channelSourceSubscribed').disabled = !active;
-  document.getElementById('selectedChannelsPanel').hidden = !(active && source === 'selected');
+  const selectedPanel = document.getElementById('selectedChannelsPanel');
+  const selectedVisible = active && source === 'selected';
+  selectedPanel.hidden = !selectedVisible;
+  if (selectedVisible) renderSelectedChannels();
   updateModeHint();
 }
 
@@ -485,6 +575,11 @@ async function persistChannelMode(mode, successMessage) {
 }
 
 function renderSelectedChannels() {
+  const panel = document.getElementById('selectedChannelsPanel');
+  // O painel fechado não aparece: desenhar as badges dele em toda mudança de
+  // storage era metade do custo de boot a 50 canais.
+  if (panel.hidden) return;
+
   const values = Array.isArray(savedSettings.selectedChannels) ? savedSettings.selectedChannels : [];
   const container = document.getElementById('selectedBadges');
   container.innerHTML = '';
@@ -697,6 +792,7 @@ async function loadChannelCatalog() {
       throw new Error('Não foi possível carregar os canais inscritos.');
     }
     channelCatalog = response.catalog.channels;
+    indexChannelCatalog();
     document.getElementById('allowHint').textContent =
       channelCatalog.length === 0
         ? 'Nenhum canal coletado ainda. Abra a página de inscrições para a extensão guardar a lista.'
@@ -704,8 +800,30 @@ async function loadChannelCatalog() {
     updateModeHint();
   } catch (error) {
     channelCatalog = [];
+    indexChannelCatalog();
     displayMessage('allowMessage', error.message, true);
     updateModeHint();
+  }
+}
+
+/**
+ * A foto mora no catálogo local. Indexar uma vez troca a varredura do catálogo
+ * inteiro por badge (badges × catálogo) por uma consulta por handle/nome.
+ */
+function indexChannelCatalog() {
+  channelCatalogByHandle = new Map();
+  channelCatalogByName = new Map();
+  for (const entry of channelCatalog) {
+    if (entry === null || typeof entry !== 'object') continue;
+    const avatarUrl = typeof entry.avatarUrl === 'string' ? entry.avatarUrl : '';
+    const handle = channelRules.normalizeHandle(entry.handle);
+    if (handle !== '' && !channelCatalogByHandle.has(handle)) {
+      channelCatalogByHandle.set(handle, avatarUrl);
+    }
+    const name = channelRules.normalizeChannelName(entry.name);
+    if (name !== '' && !channelCatalogByName.has(name)) {
+      channelCatalogByName.set(name, avatarUrl);
+    }
   }
 }
 
@@ -857,21 +975,44 @@ function createChannelAvatar(entry, imageClass, fallbackClass) {
 
 /** A foto mora no catálogo local; a allowlist no sync guarda só nome e handle. */
 function avatarFor(entry) {
+  if (entry === null || typeof entry !== 'object') return '';
   const handle = channelRules.normalizeHandle(entry.handle);
+  if (handle !== '' && channelCatalogByHandle.has(handle)) {
+    return channelCatalogByHandle.get(handle);
+  }
   const name = channelRules.normalizeChannelName(entry.name);
-  const found = channelCatalog.find((item) => {
-    const itemHandle = channelRules.normalizeHandle(item.handle);
-    return (handle !== '' && itemHandle === handle) || channelRules.normalizeChannelName(item.name) === name;
-  });
-  return found && found.avatarUrl ? found.avatarUrl : '';
+  return name !== '' ? channelCatalogByName.get(name) ?? '' : '';
 }
 
 /* ------------------------------------------------------------------ utilidades */
 
+/**
+ * Limita a espera por uma resposta. Sem teto, um worker ocupado deixava os
+ * controles esperando indefinidamente (o popup abria como casca desativada).
+ */
+function withTimeout(promise, message, timeoutMs = MESSAGE_TIMEOUT_MS) {
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(new Error(message)), timeoutMs);
+    promise.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (error) => {
+        clearTimeout(timer);
+        reject(error);
+      },
+    );
+  });
+}
+
 async function sendMessage(message) {
   let response;
   try {
-    response = await chrome.runtime.sendMessage(message);
+    response = await withTimeout(
+      chrome.runtime.sendMessage(message),
+      'A extensão não respondeu a tempo. Tente novamente.',
+    );
   } catch (error) {
     const detail = error instanceof Error ? error.message : String(error ?? '');
     if (/could not establish connection|receiving end does not exist/i.test(detail)) {
